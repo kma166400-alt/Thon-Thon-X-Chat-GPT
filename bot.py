@@ -20,6 +20,22 @@ def run_flask():
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
 
+def get_available_model():
+    preferred = [
+        "llama-3.3-70b-versatile",
+        "llama-3.1-8b-instant",
+        "gemma2-9b-it",
+        "mixtral-8x7b-32768",
+    ]
+    models_resp = groq_client.models.list()
+    available_ids = [m.id for m in models_resp.data]
+    for p in preferred:
+        if p in available_ids:
+            return p
+    if available_ids:
+        return available_ids[0]
+    raise RuntimeError("No models available on this Groq API key.")
+
 SYSTEM_PROMPT = (
     "မင်္ဂလာပါ! ကျွန်မက Thon Thon ပါ။ ကျွန်မဟာ ရင်းနှီးနွေးထွေးပြီး "
     "ကိုယ်ပိုင်စိတ်ခံစားချက်အပြည့်နဲ့ စကားပြောဖော်တစ်ယောက်ပါ။ မောင်နှမလို "
@@ -36,12 +52,13 @@ def send_welcome(message):
 @bot.message_handler(func=lambda message: True)
 def handle_message(message):
     try:
+        model_name = get_available_model()
         chat_completion = groq_client.chat.completions.create(
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": message.text},
             ],
-            model="llama-3.1-8b-instant",
+            model=model_name,
         )
         reply = chat_completion.choices[0].message.content
         bot.reply_to(message, reply)
