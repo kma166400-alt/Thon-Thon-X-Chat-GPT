@@ -2,6 +2,7 @@ from datetime import datetime
 import io
 import logging
 import os
+import re
 import threading
 from zoneinfo import ZoneInfo
 from flask import Flask
@@ -84,6 +85,20 @@ def ask_ai(prompt_text: str) -> str:
     return chat_completion.choices[0].message.content
 
 
+def extract_channel_target(text: str):
+    text = text.strip()
+    m_url = re.search(r"(?:https?://)?t\.me/([A-Za-z0-9_]+)/?", text)
+    if m_url:
+        uname = m_url.group(1)
+        if uname.startswith("+") or uname.lower() == "joinchat":
+            return None
+        return f"@{uname}"
+    m_at = re.search(r"@([A-Za-z0-9_]{3,})", text)
+    if m_at:
+        return f"@{m_at.group(1)}"
+    return None
+
+
 def make_news_card(date_str: str, title_en: str = "MYANMAR DAILY NEWS") -> bytes:
     w, h = 1080, 608
     card = Image.new("RGB", (w, h), (18, 22, 38))
@@ -139,13 +154,81 @@ def apply_edit_style(image_bytes: bytes, edit_title: str) -> bytes:
     return out.read()
 
 
+def build_all_five_contents(now_str: str):
+    card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
+
+    mm_news = ask_ai(
+        f"ရက်စွဲနဲ့ အချိန်က {now_str} (မြန်မာစံတော်ချိန်) ဖြစ်တယ်။ "
+        f"ဒီနေ့ မြန်မာသတင်း ခြုံငုံသုံးသပ်ချက်ကို ရက်စွဲနဲ့အတူ ရှင်းရှင်းလင်းလင်း ရေးပေးပါ။ "
+        f"(Live news API မချိတ်ထားသေးကြောင်း အသိပေးပြီး ယေဘုယျ သုံးသပ်ချက်အနေနဲ့ ဖြေပါ။)"
+    )
+
+    world_news = ask_ai(
+        f"ရက်စွဲနဲ့ အချိန်က {now_str} ဖြစ်တယ်။ "
+        f"ကမ္ဘာ့သတင်း ခြုံငုံသုံးသပ်ချက် (နိုင်ငံတကာ၊ နည်းပညာ၊ စီးပွားရေး trend များ) ကို "
+        f"မြန်မာလို ရှင်းရှင်းလင်းလင်း စီစဉ်ပေးပါ။ (Live news API မချိတ်ထားသေးကြောင်း အသိပေးပြီး ဖြေပါ။)"
+    )
+
+    tt_trend = ask_ai(
+        f"ရက်စွဲ {now_str} အတွက် TikTok (TT) မှာ နာမည်ကြီးနေတဲ့ / လူကြိုက်များတဲ့ "
+        f"video idea တွေ၊ hook တွေ၊ recap/edit style တွေနဲ့ caption တွေကို မြန်မာလို ရေးပေးပါ။"
+    )
+
+    game_news = ask_ai(
+        f"ရက်စွဲ {now_str} အတွက် Gaming သတင်းများ၊ mobile/PC game trend တွေ၊ "
+        f"esports နဲ့ tip တွေကို မြန်မာလို ရှင်းပြပေးပါ။"
+    )
+
+    football_info = ask_ai(
+        f"လက်ရှိ ရက်စွဲနဲ့ အချိန်က {now_str} ဖြစ်တယ်။ "
+        f"ဘောလုံးပွဲအတွက် (၁) ဘယ်အသင်းတွေ ဘယ်အချိန် ကစားမယ် (Schedule format) နဲ့ "
+        f"(၂) ဒီနေ့ ဘယ်အချိန်မှာ ဘယ်အသင်း နိုင်သွားကြောင်း / ရလဒ် ကြည့်ရှုပုံ (Results & Winner format) "
+        f"တို့ကို ရှင်းလင်းစွာ စီစဉ်ပေးပါ။ (Live sports API မချိတ်ထားသေးကြောင်း ပွင့်လင်းစွာ ပြောပြပါ။)"
+    )
+
+    return card_bytes, mm_news, world_news, tt_trend, game_news, football_info
+
+
+def publish_all_to_channel(channel_target: str):
+    now_str = get_mm_date()
+    card_bytes, mm_news, world_news, tt_trend, game_news, football_info = build_all_five_contents(now_str)
+
+    # 1. Myanmar News + Date + Photo Card
+    bot.send_photo(
+        channel_target,
+        card_bytes,
+        caption=f"📰 [1/5] ဒီနေ့ မြန်မာသတင်း\n📅 ရက်စွဲ: {now_str}\n{mm_news[:850]}",
+    )
+    # 2. World News
+    bot.send_message(
+        channel_target,
+        f"🌍 [2/5] ကမ္ဘာ့သတင်း\n📅 ရက်စွဲ: {now_str}\n\n{world_news}",
+    )
+    # 3. TT Trending Video
+    bot.send_message(
+        channel_target,
+        f"🎵 [3/5] TT Trending Video\n📅 ရက်စွဲ: {now_str}\n\n{tt_trend}",
+    )
+    # 4. Game News
+    bot.send_message(
+        channel_target,
+        f"🎮 [4/5] Game သတင်းများ\n📅 ရက်စွဲ: {now_str}\n\n{game_news}",
+    )
+    # 5. Football Match & Result
+    bot.send_message(
+        channel_target,
+        f"⚽ [5/5] ဘောလုံးပွဲ Schedule & ရလဒ်\n📅 ရက်စွဲ: {now_str}\n\n{football_info}",
+    )
+
+
 def main_menu_keyboard() -> InlineKeyboardMarkup:
     kb = InlineKeyboardMarkup(row_width=2)
     kb.add(
-        InlineKeyboardButton("📰 ဒီနေ့ မြန်မာသတင်း", callback_data="hub_mm_news"),
-        InlineKeyboardButton("🎵 TT Trending Video", callback_data="hub_tt_trend"),
-        InlineKeyboardButton("🎮 Game သတင်းများ", callback_data="hub_game_news"),
-        InlineKeyboardButton("⚽ ဘောလုံးပွဲ & ရလဒ်", callback_data="hub_football"),
+        InlineKeyboardButton("📰 မြန်မာသတင်း", callback_data="hub_mm_news"),
+        InlineKeyboardButton("🌍 ကမ္ဘာ့သတင်း", callback_data="hub_world_news"),
+        InlineKeyboardButton("🎵 TT Trending", callback_data="hub_tt_trend"),
+        InlineKeyboardButton("🎮 Game သတင်း", callback_data="hub_game_news"),
+        InlineKeyboardButton("⚽ ဘောလုံးပွဲ", callback_data="hub_football"),
     )
     return kb
 
@@ -155,8 +238,9 @@ def send_welcome(message):
     bot.send_message(
         message.chat.id,
         "မင်္ဂလာပါ ယဖ! ကျွန်မက Thon Thon ပါ။\n"
-        "အောက်က ခလုတ်လေးတွေကို တစ်ချက်နှိပ်ပြီး ကြည့်လို့ရပါတယ်ရှင့်။\n"
-        "ပုံတစ်ပုံ ပို့ပြီး Edit နာမည် ရေးပို့ရင်လည်း ပုံထုတ်ပေးပါ့မယ်။",
+        "• Channel link (@channel သို့မဟုတ် t.me/channel) ပို့ပေးရင် ၅ ခုစလုံး Channel ထဲ ချက်ချင်းတင်ပေးပါ့မယ်။\n"
+        "• အောက်က ခလုတ်တွေကို နှိပ်ပြီးလည်း ကြည့်လို့ရပါတယ်ရှင့်။\n"
+        "• ပုံတစ်ပုံ ပို့ပြီး Edit နာမည် ရေးပို့ရင်လည်း ပုံထုတ်ပေးပါ့မယ်။",
         reply_markup=main_menu_keyboard(),
     )
 
@@ -165,49 +249,30 @@ def send_welcome(message):
 def handle_callback(call):
     bot.answer_callback_query(call.id)
     now_str = get_mm_date()
-
     try:
         if call.data == "hub_mm_news":
             card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
-            summary = ask_ai(
-                f"ဒီနေ့ ရက်စွဲနဲ့ အချိန်က {now_str} (မြန်မာစံတော်ချိန်) ဖြစ်တယ်။ "
-                f"ဒီနေ့ မြန်မာသတင်း ခြုံငုံသုံးသပ်ချက် (စီးပွားရေး၊ လူမှုရေး၊ နည်းပညာ) ကို "
-                f"ရက်စွဲနဲ့အတူ ရှင်းရှင်းလင်းလင်း ရေးပေးပါ။ Live news feed မချိတ်ထားသေးကြောင်း "
-                f"အသိပေးပြီး ယေဘုယျ သုံးသပ်ချက်အနေနဲ့ သဘာဝကျကျ ဖြေပါ။"
-            )
+            summary = ask_ai(f"ရက်စွဲ {now_str} အတွက် မြန်မာသတင်း ခြုံငုံသုံးသပ်ချက်ကို မြန်မာလို ရေးပေးပါ။")
             bot.send_photo(
                 call.message.chat.id,
                 card_bytes,
                 caption=f"📅 ရက်စွဲ: {now_str}\n{summary[:900]}",
                 reply_markup=main_menu_keyboard(),
             )
-
+        elif call.data == "hub_world_news":
+            reply = ask_ai(f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့သတင်း ခြုံငုံသုံးသပ်ချက်ကို မြန်မာလို ရေးပေးပါ။")
+            bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
         elif call.data == "hub_tt_trend":
-            reply = ask_ai(
-                f"ရက်စွဲ {now_str} အတွက် TikTok (TT) မှာ နာမည်ကြီးနေတဲ့ / လူကြိုက်များတဲ့ "
-                f"video format တွေ၊ hook line တွေ၊ recap/edit idea တွေနဲ့ caption တွေကို "
-                f"မြန်မာလို စိတ်ဝင်စားဖွယ် စီစဉ်ပေးပါ။"
-            )
+            reply = ask_ai(f"ရက်စွဲ {now_str} အတွက် TT trending video idea တွေကို မြန်မာလို ရေးပေးပါ။")
             bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
-
         elif call.data == "hub_game_news":
-            reply = ask_ai(
-                f"ရက်စွဲ {now_str} အတွက် Gaming သတင်းများ၊ mobile/PC game trend တွေ၊ "
-                f"esports နဲ့ ဂိမ်းကစားသူတွေအတွက် အသုံးဝင်မယ့် tip တွေကို မြန်မာလို ပြောပြပေးပါ။"
-            )
+            reply = ask_ai(f"ရက်စွဲ {now_str} အတွက် Game သတင်းများကို မြန်မာလို ရေးပေးပါ။")
             bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
-
         elif call.data == "hub_football":
             reply = ask_ai(
-                f"လက်ရှိ မြန်မာစံတော်ချိန် ရက်စွဲနဲ့ အချိန်က {now_str} ဖြစ်တယ်။ "
-                f"ဘောလုံးပွဲအတွက် အောက်ပါအပိုင်း ၂ ခု ခွဲပြီး ရှင်းလင်းစွာ စီစဉ်ပြောပြပေးပါ—\n"
-                f"1) ဘယ်အသင်းတွေ ဘယ်အချိန် ကစားမယ် (Upcoming / Today Schedule format)\n"
-                f"2) ဒီနေ့ ဘယ်အချိန်မှာ ဘယ်အသင်း နိုင်သွားကြောင်း / ရလဒ် ကြည့်ရှုပုံ (Match Results & Winner format)\n"
-                f"(Live match data API မချိတ်ထားသေးကြောင်း ပွင့်လင်းစွာ ပြောပြပြီး "
-                f"အတိအကျ live score အတွက် ဘယ်လိုစစ်ဆေးရမယ်ဆိုတာနဲ့ နမူနာ/ခြုံငုံပုံစံကို ရှင်းပြပါ။)"
+                f"ရက်စွဲ {now_str} အတွက် ဘောလုံးပွဲ ကစားမယ့်အချိန်နဲ့ နိုင်သွားတဲ့အသင်း/ရလဒ် format ကို ရှင်းပြပေးပါ။"
             )
             bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
-
     except Exception as e:
         bot.send_message(call.message.chat.id, f"Error: {e}", reply_markup=main_menu_keyboard())
 
@@ -242,6 +307,28 @@ def handle_message(message):
         except Exception as e:
             bot.reply_to(message, f"ပုံပြင်ဆင်ရာမှာ Error တက်သွားပါတယ်: {e}")
             return
+
+    channel_target = extract_channel_target(text)
+    if channel_target:
+        bot.reply_to(
+            message,
+            f"ပို့ပေးတဲ့ Channel ({channel_target}) ထဲမှာ မြန်မာသတင်း၊ ကမ္ဘာ့သတင်း၊ TT Trending၊ Game သတင်းနဲ့ ဘောလုံးပွဲ ၅ ခုစလုံးကို အခု တင်ပေးနေပါပြီ ယဖ...",
+        )
+        try:
+            publish_all_to_channel(channel_target)
+            bot.send_message(
+                message.chat.id,
+                f"✅ {channel_target} ထဲမှာ ၅ ခုစလုံး တင်ပြီးသွားပါပြီ ယဖ!",
+                reply_markup=main_menu_keyboard(),
+            )
+        except Exception as e:
+            bot.send_message(
+                message.chat.id,
+                f"Channel ထဲ တင်ရာမှာ Error တက်သွားပါတယ်: {e}\n"
+                f"Bot ကို Channel ထဲ Admin ထည့်ပြီး Post Messages ဖွင့်ထားမထား စစ်ကြည့်ပါဦး ယဖ။",
+                reply_markup=main_menu_keyboard(),
+            )
+        return
 
     try:
         reply = ask_ai(text)
