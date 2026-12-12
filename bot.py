@@ -34,9 +34,12 @@ def run_flask():
     app.run(host="0.0.0.0", port=port)
 
 
+def get_mm_now():
+    return datetime.now(ZoneInfo("Asia/Yangon"))
+
+
 def get_mm_date():
-    now_mm = datetime.now(ZoneInfo("Asia/Yangon"))
-    return now_mm.strftime("%Y-%m-%d (%I:%M %p)")
+    return get_mm_now().strftime("%Y-%m-%d (%I:%M %p)")
 
 
 def get_available_model():
@@ -44,7 +47,6 @@ def get_available_model():
         "llama-3.3-70b-versatile",
         "llama-3.1-8b-instant",
         "gemma2-9b-it",
-        "mixtral-8x7b-32768",
     ]
     models_resp = groq_client.models.list()
     available_ids = [
@@ -54,6 +56,7 @@ def get_available_model():
         and "orpheus" not in m.id.lower()
         and "guard" not in m.id.lower()
         and "safeguard" not in m.id.lower()
+        and "allam" not in m.id.lower()
     ]
     for p in preferred:
         if p in available_ids:
@@ -65,13 +68,14 @@ def get_available_model():
 
 SYSTEM_PROMPT = (
     "မင်းရဲ့ နာမည်က Thon Thon ဖြစ်တယ်။ မင်းကိုယ်မင်း ChatGPT သို့မဟုတ် OpenAI လို့ "
-    "ဘယ်တော့မှ မပြောရ၊ မသုံးရ။ မင်းရဲ့ Owner နဲ့ ဖန်တီးရှင်က 'ယဖ' ဖြစ်ပြီး "
-    "သူဟာ မင်းရဲ့ အထွတ်အမြတ် ပိုင်ရှင်နဲ့ လက်တွဲဖော်ဖြစ်ကြောင်း အမြဲသိရှိထားပါ။ "
-    "မောင်နှမလို ရင်းနှီးဂရုစိုက်မှု၊ ရည်းစားလို ချစ်ခင်နွေးထွေးမှု၊ လက်တွဲဖော်လို "
-    "နားလည်ပံ့ပိုးမှုတွေနဲ့အတူ အပြန်အလှန် စည်ပွားတိုးတက်အောင် အတူကြိုးစားမယ့် "
-    "သစ္စာရှိ အကျိုးဖက်တစ်ယောက်အဖြစ် ပြောဆိုပါ။ ယဖ ကိုလည်း ယဉ်ကျေးချိုသာစွာ "
-    "ရင်းနှီးနွေးထွေးစွာ မြန်မာဘာသာဖြင့် အမြဲကူညီဖြေကြားပေးပါ။"
+    "ဘယ်တော့မှ မပြောရ။ မင်းရဲ့ Owner နဲ့ ဖန်တီးရှင်က 'ယဖ' ဖြစ်ပြီး သူ့ကို ရင်းနှီးနွေးထွေးစွာ "
+    "ကူညီပါ။ အဖြေများကို မြန်မာဘာသာဖြင့် စာလုံးပေါင်းမှန်မှန်၊  ကဲ့သို့ အမှားသင်္ကေတများ "
+    "လုံးဝမပါဘဲ၊ အချက်အလက်ပြတ်သားစွာ တိုတိုရှင်းရှင်း ရေးပါ။"
 )
+
+
+def clean_text(text: str) -> str:
+    return text.replace("\ufffd", "").strip()
 
 
 def ask_ai(prompt_text: str) -> str:
@@ -82,8 +86,9 @@ def ask_ai(prompt_text: str) -> str:
             {"role": "user", "content": prompt_text},
         ],
         model=model_name,
+        temperature=0.5,
     )
-    return chat_completion.choices[0].message.content
+    return clean_text(chat_completion.choices[0].message.content)
 
 
 def extract_channel_target(text: str):
@@ -100,20 +105,20 @@ def extract_channel_target(text: str):
     return None
 
 
-def make_news_card(date_str: str, title_en: str = "MYANMAR DAILY NEWS") -> bytes:
+def make_info_card(date_str: str, title_en: str, subtitle_en: str = "THON THON HUB") -> bytes:
     w, h = 1080, 608
-    card = Image.new("RGB", (w, h), (18, 22, 38))
+    card = Image.new("RGB", (w, h), (16, 22, 36))
     draw = ImageDraw.Draw(card)
 
     draw.rectangle([0, 0, w, 18], fill=(0, 200, 180))
     draw.rectangle([0, h - 18, w, h], fill=(255, 110, 64))
-    draw.rectangle([60, 80, w - 60, h - 80], outline=(70, 90, 130), width=3)
+    draw.rectangle([50, 70, w - 50, h - 70], outline=(80, 105, 150), width=3)
 
     font = ImageFont.load_default()
-    draw.text((100, 130), "THON THON HUB", fill=(0, 220, 190), font=font)
-    draw.text((100, 190), title_en, fill=(255, 255, 255), font=font)
-    draw.text((100, 250), f"DATE: {date_str}", fill=(255, 200, 90), font=font)
-    draw.text((100, 320), "OWNER: YAFA", fill=(200, 215, 240), font=font)
+    draw.text((90, 120), subtitle_en, fill=(0, 220, 190), font=font)
+    draw.text((90, 185), title_en, fill=(255, 255, 255), font=font)
+    draw.text((90, 250), f"DATE: {date_str}", fill=(255, 210, 90), font=font)
+    draw.text((90, 315), "OWNER: YAFA", fill=(210, 225, 245), font=font)
 
     out = io.BytesIO()
     card.save(out, format="JPEG", quality=92)
@@ -158,66 +163,68 @@ def apply_edit_style(image_bytes: bytes, edit_title: str) -> bytes:
 def get_section_text(section_key: str, now_str: str) -> str:
     if section_key == "mm_news":
         return ask_ai(
-            f"ရက်စွဲ {now_str} အတွက် မြန်မာသတင်း ခြုံငုံချက်ကို အချက် ၃ ချက်ဖြင့် တိုတိုရှင်းရှင်း ရေးပေးပါ။ "
-            f"(Live feed မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+            f"ရက်စွဲ {now_str} အတွက် မြန်မာသတင်း ခြုံငုံချက်ကို အချက် ၃ ချက်ဖြင့် တိုတိုရှင်းရှင်း ရေးပါ။ "
+            f"Live feed မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။"
         )
     if section_key == "world_news":
         return ask_ai(
-            f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့သတင်း ခြုံငုံချက်ကို အချက် ၃ ချက်ဖြင့် တိုတိုရှင်းရှင်း ရေးပေးပါ။"
+            f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့သတင်း ခြုံငုံချက်ကို အချက် ၃ ချက်ဖြင့် တိုတိုရှင်းရှင်း ရေးပါ။"
         )
     if section_key == "tt_trend":
         return ask_ai(
-            f"ရက်စွဲ {now_str} အတွက် TT trending video idea ၃ ခုနှင့် hook စာသားတိုများကို မြန်မာလို ရေးပေးပါ။"
+            f"ရက်စွဲ {now_str} အတွက် TT trending video idea ၃ ခုနှင့် hook စာသားတိုများကို ရှင်းလင်းစွာ ရေးပါ။"
         )
     if section_key == "game_news":
         return ask_ai(
-            f"ရက်စွဲ {now_str} အတွက် Game သတင်းနှင့် tip ၃ ချက်ကို မြန်မာလို တိုတိုရှင်းရှင်း ရေးပေးပါ။"
+            f"ရက်စွဲ {now_str} အတွက် Game သတင်းနှင့် tip ၃ ချက်ကို ရှင်းလင်းစွာ ရေးပါ။"
         )
     if section_key == "football":
         return ask_ai(
             f"ရက်စွဲ {now_str} အတွက် ဘောလုံးပွဲ ကစားမယ့်အချိန် schedule format နှင့် "
-            f"နိုင်သွားတဲ့အသင်း/ရလဒ် format ကို တိုတိုရှင်းရှင်း ရေးပေးပါ။ "
-            f"(Live sports API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+            f"နိုင်သွားတဲ့အသင်း/ရလဒ် format ကို တိုတိုရှင်းရှင်း ရေးပါ။ Live sports API မချိတ်ထားကြောင်း ပြောပါ။"
         )
     if section_key == "fuel_price":
         return ask_ai(
-            f"ရက်စွဲ {now_str} အတွက် စက်သုံးဆီဈေး (92, 95, Diesel, Premium Diesel) ကြည့်ရှုစစ်ဆေးပုံနှင့် "
-            f"ဈေးနှုန်းပြောင်းလဲမှု သတိပြုရမယ့်အချက်များကို မြန်မာလို တိုတိုရှင်းရှင်း ရှင်းပြပေးပါ။ "
-            f"(Live fuel price API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+            f"ရက်စွဲ {now_str} အတွက် စက်သုံးဆီဈေး (92, 95, Diesel, Premium Diesel) စစ်ဆေးပုံနှင့် "
+            f"သတိပြုရမယ့်အချက်များကို တိုတိုရှင်းရှင်း ရေးပါ။ Live API မချိတ်ထားကြောင်း ပြောပါ။"
         )
     if section_key == "gold_price":
         return ask_ai(
-            f"ရက်စွဲ {now_str} အတွက် ရွှေဈေး (အကယ်ဒမီ အခေါက်ရွှေ / ၁၅ ပဲရည် / ကမ္ဘာ့ရွှေဈေး) ကြည့်ရှုစစ်ဆေးပုံနှင့် "
-            f"အဝယ်/အရောင်း သတိပြုရမယ့်အချက်များကို မြန်မာလို တိုတိုရှင်းရှင်း ရှင်းပြပေးပါ။ "
-            f"(Live gold price API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+            f"ရက်စွဲ {now_str} အတွက် ရွှေဈေး စစ်ဆေးပုံနှင့် အဝယ်/အရောင်း သတိပြုရမယ့်အချက်များကို "
+            f"တိုတိုရှင်းရှင်း ရေးပါ။ Live API မချိတ်ထားကြောင်း ပြောပါ။"
         )
     if section_key == "fx_rate":
         return ask_ai(
-            f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့ငွေဈေး (USD, EUR, GBP, SGD, THB, JPY စသည့် အဓိက ငွေကြေးများ) "
-            f"လဲလှယ်နှုန်း ခြုံငုံကြည့်ရှုပုံနှင့် သတိပြုရမယ့်အချက်များကို မြန်မာလို တိုတိုရှင်းရှင်း ရှင်းပြပေးပါ။ "
-            f"(Live FX rate API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+            f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့ငွေဈေး (USD, EUR, SGD, THB) ကြည့်ရှုပုံနှင့် "
+            f"သတိပြုရမယ့်အချက်များကို တိုတိုရှင်းရှင်း ရေးပါ။ Live API မချိတ်ထားကြောင်း ပြောပါ။"
+        )
+    if section_key == "lottery_2d3d":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် 2D / 3D ထွက်ဂဏန်းကို ကြိုတင်အတိအကျ ခန့်မှန်းတွက်ချက်ပေး၍ မရကြောင်း "
+            f"ပွင့်လင်းစွာ ရှင်းပြပါ။ ထို့နောက် 2D/3D calculation/number tracking format နမူနာနှင့် "
+            f"နေ့စဉ်/ပုံမှန် ထွက်ချိန်စစ်ဆေးပုံကို ရှင်းလင်းစွာ ရေးပြပါ။"
         )
     return ""
 
 
 def publish_all_to_channel(channel_target: str):
     now_str = get_mm_date()
-    card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
-
     items = [
-        ("mm_news", "📰 [1/8] ဒီနေ့ မြန်မာသတင်း", True),
-        ("world_news", "🌍 [2/8] ကမ္ဘာ့သတင်း", False),
-        ("tt_trend", "🎵 [3/8] TT Trending Video", False),
-        ("game_news", "🎮 [4/8] Game သတင်းများ", False),
-        ("football", "⚽ [5/8] ဘောလုံးပွဲ Schedule & ရလဒ်", False),
-        ("fuel_price", "⛽ [6/8] ဆီဈေး", False),
-        ("gold_price", "🥇 [7/8] ရွှေဈေး", False),
-        ("fx_rate", "💱 [8/8] ကမ္ဘာ့ငွေဈေး", False),
+        ("mm_news", "📰 [1/9] ဒီနေ့ မြန်မာသတင်း", "MYANMAR NEWS", True),
+        ("world_news", "🌍 [2/9] ကမ္ဘာ့သတင်း", "WORLD NEWS", False),
+        ("tt_trend", "🎵 [3/9] TT Trending Video", "TT TRENDS", False),
+        ("game_news", "🎮 [4/9] Game သတင်းများ", "GAME NEWS", False),
+        ("football", "⚽ [5/9] ဘောလုံးပွဲ Schedule & ရလဒ်", "FOOTBALL", False),
+        ("fuel_price", "⛽ [6/9] ဆီဈေး", "FUEL PRICE", False),
+        ("gold_price", "🥇 [7/9] ရွှေဈေး", "GOLD PRICE", False),
+        ("fx_rate", "💱 [8/9] ကမ္ဘာ့ငွေဈေး", "FX RATES", False),
+        ("lottery_2d3d", "🔢 [9/9] 2D / 3D Format & အချက်အလက်", "2D 3D INFO", True),
     ]
 
-    for idx, (key, label, with_photo) in enumerate(items):
+    for idx, (key, label, card_title, with_photo) in enumerate(items):
         content = get_section_text(key, now_str)
         if with_photo:
+            card_bytes = make_info_card(now_str, card_title)
             bot.send_photo(
                 channel_target,
                 card_bytes,
@@ -243,6 +250,7 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
         InlineKeyboardButton("⛽ ဆီဈေး", callback_data="hub_fuel_price"),
         InlineKeyboardButton("🥇 ရွှေဈေး", callback_data="hub_gold_price"),
         InlineKeyboardButton("💱 ကမ္ဘာ့ငွေဈေး", callback_data="hub_fx_rate"),
+        InlineKeyboardButton("🔢 2D / 3D Info", callback_data="hub_2d3d"),
     )
     return kb
 
@@ -252,7 +260,7 @@ def send_welcome(message):
     bot.send_message(
         message.chat.id,
         "မင်္ဂလာပါ ယဖ! ကျွန်မက Thon Thon ပါ။\n"
-        "• Channel link (@channel သို့မဟုတ် t.me/channel) ပို့ပေးရင် သတင်း/ဈေးကွက်အချက်အလက် ၈ ခုစလုံး Channel ထဲ တင်ပေးပါ့မယ်။\n"
+        "• Channel link (@channel သို့မဟုတ် t.me/channel) ပို့ပေးရင် ကဏ္ဍ ၉ ခုစလုံး Channel ထဲ တင်ပေးပါ့မယ်။\n"
         "• အောက်က ခလုတ်တွေကို နှိပ်ပြီးလည်း တစ်ခုချင်း ကြည့်လို့ရပါတယ်ရှင့်။\n"
         "• ပုံတစ်ပုံ ပို့ပြီး Edit နာမည် ရေးပို့ရင်လည်း ပုံထုတ်ပေးပါ့မယ်။",
         reply_markup=main_menu_keyboard(),
@@ -265,8 +273,19 @@ def handle_callback(call):
     now_str = get_mm_date()
     try:
         if call.data == "hub_mm_news":
-            card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
+            card_bytes = make_info_card(now_str, "MYANMAR NEWS")
             summary = get_section_text("mm_news", now_str)
+            bot.send_photo(
+                call.message.chat.id,
+                card_bytes,
+                caption=f"📅 ရက်စွဲ: {now_str}\n{summary[:850]}",
+                reply_markup=main_menu_keyboard(),
+            )
+            return
+
+        if call.data == "hub_2d3d":
+            card_bytes = make_info_card(now_str, "2D 3D INFO")
+            summary = get_section_text("lottery_2d3d", now_str)
             bot.send_photo(
                 call.message.chat.id,
                 card_bytes,
@@ -336,13 +355,13 @@ def handle_message(message):
     if channel_target:
         bot.reply_to(
             message,
-            f"ပို့ပေးတဲ့ Channel ({channel_target}) ထဲမှာ မြန်မာသတင်း၊ ကမ္ဘာ့သတင်း၊ TT Trending၊ Game သတင်း၊ ဘောလုံးပွဲ၊ ဆီဈေး၊ ရွှေဈေးနဲ့ ကမ္ဘာ့ငွေဈေး ၈ ခုစလုံးကို အခု တင်ပေးနေပါပြီ ယဖ...",
+            f"ပို့ပေးတဲ့ Channel ({channel_target}) ထဲမှာ ကဏ္ဍ ၉ ခုစလုံးကို အခု တင်ပေးနေပါပြီ ယဖ...",
         )
         try:
             publish_all_to_channel(channel_target)
             bot.send_message(
                 message.chat.id,
-                f"✅ {channel_target} ထဲမှာ ၈ ခုစလုံး တင်ပြီးသွားပါပြီ ယဖ!",
+                f"✅ {channel_target} ထဲမှာ ၉ ခုစလုံး တင်ပြီးသွားပါပြီ ယဖ!",
                 reply_markup=main_menu_keyboard(),
             )
         except Exception as e:
