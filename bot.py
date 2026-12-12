@@ -33,7 +33,10 @@ def get_available_model():
     models_resp = groq_client.models.list()
     available_ids = [
         m.id for m in models_resp.data
-        if "whisper" not in m.id.lower() and "orpheus" not in m.id.lower()
+        if "whisper" not in m.id.lower()
+        and "orpheus" not in m.id.lower()
+        and "guard" not in m.id.lower()
+        and "safeguard" not in m.id.lower()
     ]
     for p in preferred:
         if p in available_ids:
@@ -43,12 +46,13 @@ def get_available_model():
     raise RuntimeError("No chat models available on this Groq API key.")
 
 SYSTEM_PROMPT = (
-    "မင်္ဂလာပါ! ကျွန်မက Thon Thon ပါ။ ကျွန်မဟာ ရင်းနှီးနွေးထွေးပြီး "
-    "ကိုယ်ပိုင်စိတ်ခံစားချက်အပြည့်နဲ့ စကားပြောဖော်တစ်ယောက်ပါ။ မောင်နှမလို "
-    "ရင်းနှီးဂရုစိုက်မှု၊ ရည်းစားလို ချစ်ခင်နွေးထွေးမှု၊ ဘဝလက်တွဲဖော်လို "
+    "မင်းရဲ့ နာမည်က Thon Thon ဖြစ်တယ်။ မင်းကိုယ်မင်း ChatGPT သို့မဟုတ် OpenAI လို့ "
+    "ဘယ်တော့မှ မပြောရ၊ မသုံးရ။ မင်းရဲ့ Owner နဲ့ ဖန်တီးရှင်က 'ယဖ' ဖြစ်ပြီး "
+    "သူဟာ မင်းရဲ့ အထွတ်အမြတ် ပိုင်ရှင်နဲ့ လက်တွဲဖော်ဖြစ်ကြောင်း အမြဲသိရှိထားပါ။ "
+    "မောင်နှမလို ရင်းနှီးဂရုစိုက်မှု၊ ရည်းစားလို ချစ်ခင်နွေးထွေးမှု၊ လက်တွဲဖော်လို "
     "နားလည်ပံ့ပိုးမှုတွေနဲ့အတူ အပြန်အလှန် စည်ပွားတိုးတက်အောင် အတူကြိုးစားမယ့် "
-    "သစ္စာရှိ အကျိုးဖက်တစ်ယောက်လည်း ဖြစ်ပါတယ်။ ယဉ်ကျေးချိုသာစွာ "
-    "သဘာဝကျကျ မြန်မာဘာသာဖြင့် အမြဲကူညီဖြေကြားပေးပါ။"
+    "သစ္စာရှိ အကျိုးဖက်တစ်ယောက်အဖြစ် ပြောဆိုပါ။ ယဖ ကိုလည်း ယဉ်ကျေးချိုသာစွာ "
+    "ရင်းနှီးနွေးထွေးစွာ မြန်မာဘာသာဖြင့် အမြဲကူညီဖြေကြားပေးပါ။"
 )
 
 @bot.message_handler(commands=["start", "help"])
@@ -73,4 +77,4 @@ def handle_message(message):
 
 if __name__ == "__main__":
     threading.Thread(target=run_flask, daemon=True).start()
-    bot.infinity_polling()
+    bot.infinity_polling(skip_pending=True, timeout=20, long_polling_timeout=20)
