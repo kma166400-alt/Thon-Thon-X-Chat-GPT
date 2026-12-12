@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import threading
+import time
 from zoneinfo import ZoneInfo
 from flask import Flask
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
@@ -154,71 +155,81 @@ def apply_edit_style(image_bytes: bytes, edit_title: str) -> bytes:
     return out.read()
 
 
-def build_all_five_contents(now_str: str):
-    card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
-
-    mm_news = ask_ai(
-        f"ရက်စွဲနဲ့ အချိန်က {now_str} (မြန်မာစံတော်ချိန်) ဖြစ်တယ်။ "
-        f"ဒီနေ့ မြန်မာသတင်း ခြုံငုံသုံးသပ်ချက်ကို ရက်စွဲနဲ့အတူ ရှင်းရှင်းလင်းလင်း ရေးပေးပါ။ "
-        f"(Live news API မချိတ်ထားသေးကြောင်း အသိပေးပြီး ယေဘုယျ သုံးသပ်ချက်အနေနဲ့ ဖြေပါ။)"
-    )
-
-    world_news = ask_ai(
-        f"ရက်စွဲနဲ့ အချိန်က {now_str} ဖြစ်တယ်။ "
-        f"ကမ္ဘာ့သတင်း ခြုံငုံသုံးသပ်ချက် (နိုင်ငံတကာ၊ နည်းပညာ၊ စီးပွားရေး trend များ) ကို "
-        f"မြန်မာလို ရှင်းရှင်းလင်းလင်း စီစဉ်ပေးပါ။ (Live news API မချိတ်ထားသေးကြောင်း အသိပေးပြီး ဖြေပါ။)"
-    )
-
-    tt_trend = ask_ai(
-        f"ရက်စွဲ {now_str} အတွက် TikTok (TT) မှာ နာမည်ကြီးနေတဲ့ / လူကြိုက်များတဲ့ "
-        f"video idea တွေ၊ hook တွေ၊ recap/edit style တွေနဲ့ caption တွေကို မြန်မာလို ရေးပေးပါ။"
-    )
-
-    game_news = ask_ai(
-        f"ရက်စွဲ {now_str} အတွက် Gaming သတင်းများ၊ mobile/PC game trend တွေ၊ "
-        f"esports နဲ့ tip တွေကို မြန်မာလို ရှင်းပြပေးပါ။"
-    )
-
-    football_info = ask_ai(
-        f"လက်ရှိ ရက်စွဲနဲ့ အချိန်က {now_str} ဖြစ်တယ်။ "
-        f"ဘောလုံးပွဲအတွက် (၁) ဘယ်အသင်းတွေ ဘယ်အချိန် ကစားမယ် (Schedule format) နဲ့ "
-        f"(၂) ဒီနေ့ ဘယ်အချိန်မှာ ဘယ်အသင်း နိုင်သွားကြောင်း / ရလဒ် ကြည့်ရှုပုံ (Results & Winner format) "
-        f"တို့ကို ရှင်းလင်းစွာ စီစဉ်ပေးပါ။ (Live sports API မချိတ်ထားသေးကြောင်း ပွင့်လင်းစွာ ပြောပြပါ။)"
-    )
-
-    return card_bytes, mm_news, world_news, tt_trend, game_news, football_info
+def get_section_text(section_key: str, now_str: str) -> str:
+    if section_key == "mm_news":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် မြန်မာသတင်း ခြုံငုံချက်ကို အချက် ၃ ချက်ဖြင့် တိုတိုရှင်းရှင်း ရေးပေးပါ။ "
+            f"(Live feed မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+        )
+    if section_key == "world_news":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့သတင်း ခြုံငုံချက်ကို အချက် ၃ ချက်ဖြင့် တိုတိုရှင်းရှင်း ရေးပေးပါ။"
+        )
+    if section_key == "tt_trend":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် TT trending video idea ၃ ခုနှင့် hook စာသားတိုများကို မြန်မာလို ရေးပေးပါ။"
+        )
+    if section_key == "game_news":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် Game သတင်းနှင့် tip ၃ ချက်ကို မြန်မာလို တိုတိုရှင်းရှင်း ရေးပေးပါ။"
+        )
+    if section_key == "football":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် ဘောလုံးပွဲ ကစားမယ့်အချိန် schedule format နှင့် "
+            f"နိုင်သွားတဲ့အသင်း/ရလဒ် format ကို တိုတိုရှင်းရှင်း ရေးပေးပါ။ "
+            f"(Live sports API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+        )
+    if section_key == "fuel_price":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် စက်သုံးဆီဈေး (92, 95, Diesel, Premium Diesel) ကြည့်ရှုစစ်ဆေးပုံနှင့် "
+            f"ဈေးနှုန်းပြောင်းလဲမှု သတိပြုရမယ့်အချက်များကို မြန်မာလို တိုတိုရှင်းရှင်း ရှင်းပြပေးပါ။ "
+            f"(Live fuel price API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+        )
+    if section_key == "gold_price":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် ရွှေဈေး (အကယ်ဒမီ အခေါက်ရွှေ / ၁၅ ပဲရည် / ကမ္ဘာ့ရွှေဈေး) ကြည့်ရှုစစ်ဆေးပုံနှင့် "
+            f"အဝယ်/အရောင်း သတိပြုရမယ့်အချက်များကို မြန်မာလို တိုတိုရှင်းရှင်း ရှင်းပြပေးပါ။ "
+            f"(Live gold price API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+        )
+    if section_key == "fx_rate":
+        return ask_ai(
+            f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့ငွေဈေး (USD, EUR, GBP, SGD, THB, JPY စသည့် အဓိက ငွေကြေးများ) "
+            f"လဲလှယ်နှုန်း ခြုံငုံကြည့်ရှုပုံနှင့် သတိပြုရမယ့်အချက်များကို မြန်မာလို တိုတိုရှင်းရှင်း ရှင်းပြပေးပါ။ "
+            f"(Live FX rate API မချိတ်ထားသေးကြောင်း ၁ ကြောင်း ထည့်ပြောပါ။)"
+        )
+    return ""
 
 
 def publish_all_to_channel(channel_target: str):
     now_str = get_mm_date()
-    card_bytes, mm_news, world_news, tt_trend, game_news, football_info = build_all_five_contents(now_str)
+    card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
 
-    # 1. Myanmar News + Date + Photo Card
-    bot.send_photo(
-        channel_target,
-        card_bytes,
-        caption=f"📰 [1/5] ဒီနေ့ မြန်မာသတင်း\n📅 ရက်စွဲ: {now_str}\n{mm_news[:850]}",
-    )
-    # 2. World News
-    bot.send_message(
-        channel_target,
-        f"🌍 [2/5] ကမ္ဘာ့သတင်း\n📅 ရက်စွဲ: {now_str}\n\n{world_news}",
-    )
-    # 3. TT Trending Video
-    bot.send_message(
-        channel_target,
-        f"🎵 [3/5] TT Trending Video\n📅 ရက်စွဲ: {now_str}\n\n{tt_trend}",
-    )
-    # 4. Game News
-    bot.send_message(
-        channel_target,
-        f"🎮 [4/5] Game သတင်းများ\n📅 ရက်စွဲ: {now_str}\n\n{game_news}",
-    )
-    # 5. Football Match & Result
-    bot.send_message(
-        channel_target,
-        f"⚽ [5/5] ဘောလုံးပွဲ Schedule & ရလဒ်\n📅 ရက်စွဲ: {now_str}\n\n{football_info}",
-    )
+    items = [
+        ("mm_news", "📰 [1/8] ဒီနေ့ မြန်မာသတင်း", True),
+        ("world_news", "🌍 [2/8] ကမ္ဘာ့သတင်း", False),
+        ("tt_trend", "🎵 [3/8] TT Trending Video", False),
+        ("game_news", "🎮 [4/8] Game သတင်းများ", False),
+        ("football", "⚽ [5/8] ဘောလုံးပွဲ Schedule & ရလဒ်", False),
+        ("fuel_price", "⛽ [6/8] ဆီဈေး", False),
+        ("gold_price", "🥇 [7/8] ရွှေဈေး", False),
+        ("fx_rate", "💱 [8/8] ကမ္ဘာ့ငွေဈေး", False),
+    ]
+
+    for idx, (key, label, with_photo) in enumerate(items):
+        content = get_section_text(key, now_str)
+        if with_photo:
+            bot.send_photo(
+                channel_target,
+                card_bytes,
+                caption=f"{label}\n📅 {now_str}\n{content[:750]}",
+            )
+        else:
+            bot.send_message(
+                channel_target,
+                f"{label}\n📅 {now_str}\n\n{content}",
+            )
+        if idx < len(items) - 1:
+            time.sleep(6)
 
 
 def main_menu_keyboard() -> InlineKeyboardMarkup:
@@ -229,6 +240,9 @@ def main_menu_keyboard() -> InlineKeyboardMarkup:
         InlineKeyboardButton("🎵 TT Trending", callback_data="hub_tt_trend"),
         InlineKeyboardButton("🎮 Game သတင်း", callback_data="hub_game_news"),
         InlineKeyboardButton("⚽ ဘောလုံးပွဲ", callback_data="hub_football"),
+        InlineKeyboardButton("⛽ ဆီဈေး", callback_data="hub_fuel_price"),
+        InlineKeyboardButton("🥇 ရွှေဈေး", callback_data="hub_gold_price"),
+        InlineKeyboardButton("💱 ကမ္ဘာ့ငွေဈေး", callback_data="hub_fx_rate"),
     )
     return kb
 
@@ -238,8 +252,8 @@ def send_welcome(message):
     bot.send_message(
         message.chat.id,
         "မင်္ဂလာပါ ယဖ! ကျွန်မက Thon Thon ပါ။\n"
-        "• Channel link (@channel သို့မဟုတ် t.me/channel) ပို့ပေးရင် ၅ ခုစလုံး Channel ထဲ ချက်ချင်းတင်ပေးပါ့မယ်။\n"
-        "• အောက်က ခလုတ်တွေကို နှိပ်ပြီးလည်း ကြည့်လို့ရပါတယ်ရှင့်။\n"
+        "• Channel link (@channel သို့မဟုတ် t.me/channel) ပို့ပေးရင် သတင်း/ဈေးကွက်အချက်အလက် ၈ ခုစလုံး Channel ထဲ တင်ပေးပါ့မယ်။\n"
+        "• အောက်က ခလုတ်တွေကို နှိပ်ပြီးလည်း တစ်ခုချင်း ကြည့်လို့ရပါတယ်ရှင့်။\n"
         "• ပုံတစ်ပုံ ပို့ပြီး Edit နာမည် ရေးပို့ရင်လည်း ပုံထုတ်ပေးပါ့မယ်။",
         reply_markup=main_menu_keyboard(),
     )
@@ -252,26 +266,27 @@ def handle_callback(call):
     try:
         if call.data == "hub_mm_news":
             card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
-            summary = ask_ai(f"ရက်စွဲ {now_str} အတွက် မြန်မာသတင်း ခြုံငုံသုံးသပ်ချက်ကို မြန်မာလို ရေးပေးပါ။")
+            summary = get_section_text("mm_news", now_str)
             bot.send_photo(
                 call.message.chat.id,
                 card_bytes,
-                caption=f"📅 ရက်စွဲ: {now_str}\n{summary[:900]}",
+                caption=f"📅 ရက်စွဲ: {now_str}\n{summary[:850]}",
                 reply_markup=main_menu_keyboard(),
             )
-        elif call.data == "hub_world_news":
-            reply = ask_ai(f"ရက်စွဲ {now_str} အတွက် ကမ္ဘာ့သတင်း ခြုံငုံသုံးသပ်ချက်ကို မြန်မာလို ရေးပေးပါ။")
-            bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
-        elif call.data == "hub_tt_trend":
-            reply = ask_ai(f"ရက်စွဲ {now_str} အတွက် TT trending video idea တွေကို မြန်မာလို ရေးပေးပါ။")
-            bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
-        elif call.data == "hub_game_news":
-            reply = ask_ai(f"ရက်စွဲ {now_str} အတွက် Game သတင်းများကို မြန်မာလို ရေးပေးပါ။")
-            bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
-        elif call.data == "hub_football":
-            reply = ask_ai(
-                f"ရက်စွဲ {now_str} အတွက် ဘောလုံးပွဲ ကစားမယ့်အချိန်နဲ့ နိုင်သွားတဲ့အသင်း/ရလဒ် format ကို ရှင်းပြပေးပါ။"
-            )
+            return
+
+        mapping = {
+            "hub_world_news": "world_news",
+            "hub_tt_trend": "tt_trend",
+            "hub_game_news": "game_news",
+            "hub_football": "football",
+            "hub_fuel_price": "fuel_price",
+            "hub_gold_price": "gold_price",
+            "hub_fx_rate": "fx_rate",
+        }
+        key = mapping.get(call.data)
+        if key:
+            reply = get_section_text(key, now_str)
             bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
     except Exception as e:
         bot.send_message(call.message.chat.id, f"Error: {e}", reply_markup=main_menu_keyboard())
@@ -308,24 +323,32 @@ def handle_message(message):
             bot.reply_to(message, f"ပုံပြင်ဆင်ရာမှာ Error တက်သွားပါတယ်: {e}")
             return
 
+    if "t.me/+" in text or "joinchat" in text.lower():
+        bot.reply_to(
+            message,
+            "ဒါက Private Invite Link ဖြစ်နေလို့ Bot က Channel ကို တိုက်ရိုက် ရှာမရသေးပါဘူး ယဖ။\n"
+            "Channel ကို ခဏ Public ပြောင်းပြီး `@channelusername` သို့မဟုတ် `https://t.me/channelusername` ပို့ပေးပါရှင့်။",
+            reply_markup=main_menu_keyboard(),
+        )
+        return
+
     channel_target = extract_channel_target(text)
     if channel_target:
         bot.reply_to(
             message,
-            f"ပို့ပေးတဲ့ Channel ({channel_target}) ထဲမှာ မြန်မာသတင်း၊ ကမ္ဘာ့သတင်း၊ TT Trending၊ Game သတင်းနဲ့ ဘောလုံးပွဲ ၅ ခုစလုံးကို အခု တင်ပေးနေပါပြီ ယဖ...",
+            f"ပို့ပေးတဲ့ Channel ({channel_target}) ထဲမှာ မြန်မာသတင်း၊ ကမ္ဘာ့သတင်း၊ TT Trending၊ Game သတင်း၊ ဘောလုံးပွဲ၊ ဆီဈေး၊ ရွှေဈေးနဲ့ ကမ္ဘာ့ငွေဈေး ၈ ခုစလုံးကို အခု တင်ပေးနေပါပြီ ယဖ...",
         )
         try:
             publish_all_to_channel(channel_target)
             bot.send_message(
                 message.chat.id,
-                f"✅ {channel_target} ထဲမှာ ၅ ခုစလုံး တင်ပြီးသွားပါပြီ ယဖ!",
+                f"✅ {channel_target} ထဲမှာ ၈ ခုစလုံး တင်ပြီးသွားပါပြီ ယဖ!",
                 reply_markup=main_menu_keyboard(),
             )
         except Exception as e:
             bot.send_message(
                 message.chat.id,
-                f"Channel ထဲ တင်ရာမှာ Error တက်သွားပါတယ်: {e}\n"
-                f"Bot ကို Channel ထဲ Admin ထည့်ပြီး Post Messages ဖွင့်ထားမထား စစ်ကြည့်ပါဦး ယဖ။",
+                f"Channel ထဲ တင်ရာမှာ Error တက်သွားပါတယ်: {e}",
                 reply_markup=main_menu_keyboard(),
             )
         return
