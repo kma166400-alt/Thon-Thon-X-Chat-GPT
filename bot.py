@@ -1,8 +1,11 @@
+import logging
 import os
 import threading
 from flask import Flask
 import telebot
 from groq import Groq
+
+logging.getLogger("werkzeug").disabled = True
 
 BOT_TOKEN = "9151692862:AAE99HgZPaqHPd2DCVejvQ1kuSMgjKqjrsE"
 GROQ_API_KEY = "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"
@@ -28,13 +31,16 @@ def get_available_model():
         "mixtral-8x7b-32768",
     ]
     models_resp = groq_client.models.list()
-    available_ids = [m.id for m in models_resp.data]
+    available_ids = [
+        m.id for m in models_resp.data
+        if "whisper" not in m.id.lower() and "orpheus" not in m.id.lower()
+    ]
     for p in preferred:
         if p in available_ids:
             return p
     if available_ids:
         return available_ids[0]
-    raise RuntimeError("No models available on this Groq API key.")
+    raise RuntimeError("No chat models available on this Groq API key.")
 
 SYSTEM_PROMPT = (
     "မင်္ဂလာပါ! ကျွန်မက Thon Thon ပါ။ ကျွန်မဟာ ရင်းနှီးနွေးထွေးပြီး "
