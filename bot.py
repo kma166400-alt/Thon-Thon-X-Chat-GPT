@@ -1,10 +1,13 @@
+from datetime import datetime
 import io
 import logging
 import os
 import threading
+from zoneinfo import ZoneInfo
 from flask import Flask
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 import telebot
+from telebot.types import InlineKeyboardButton, InlineKeyboardMarkup
 from groq import Groq
 
 logging.getLogger("werkzeug").disabled = True
@@ -16,8 +19,6 @@ bot = telebot.TeleBot(BOT_TOKEN)
 groq_client = Groq(api_key=GROQ_API_KEY)
 
 app = Flask(__name__)
-
-# user_id -> last uploaded photo bytes
 user_photos = {}
 
 
@@ -29,6 +30,11 @@ def home():
 def run_flask():
     port = int(os.environ.get("PORT", 10000))
     app.run(host="0.0.0.0", port=port)
+
+
+def get_mm_date():
+    now_mm = datetime.now(ZoneInfo("Asia/Yangon"))
+    return now_mm.strftime("%Y-%m-%d (%I:%M %p)")
 
 
 def get_available_model():
@@ -66,6 +72,39 @@ SYSTEM_PROMPT = (
 )
 
 
+def ask_ai(prompt_text: str) -> str:
+    model_name = get_available_model()
+    chat_completion = groq_client.chat.completions.create(
+        messages=[
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": prompt_text},
+        ],
+        model=model_name,
+    )
+    return chat_completion.choices[0].message.content
+
+
+def make_news_card(date_str: str, title_en: str = "MYANMAR DAILY NEWS") -> bytes:
+    w, h = 1080, 608
+    card = Image.new("RGB", (w, h), (18, 22, 38))
+    draw = ImageDraw.Draw(card)
+
+    draw.rectangle([0, 0, w, 18], fill=(0, 200, 180))
+    draw.rectangle([0, h - 18, w, h], fill=(255, 110, 64))
+    draw.rectangle([60, 80, w - 60, h - 80], outline=(70, 90, 130), width=3)
+
+    font = ImageFont.load_default()
+    draw.text((100, 130), "THON THON HUB", fill=(0, 220, 190), font=font)
+    draw.text((100, 190), title_en, fill=(255, 255, 255), font=font)
+    draw.text((100, 250), f"DATE: {date_str}", fill=(255, 200, 90), font=font)
+    draw.text((100, 320), "OWNER: YAFA", fill=(200, 215, 240), font=font)
+
+    out = io.BytesIO()
+    card.save(out, format="JPEG", quality=92)
+    out.seek(0)
+    return out.read()
+
+
 def apply_edit_style(image_bytes: bytes, edit_title: str) -> bytes:
     img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
     style_lower = edit_title.lower()
@@ -80,7 +119,6 @@ def apply_edit_style(image_bytes: bytes, edit_title: str) -> bytes:
 
     w, h = img.size
     banner_h = max(60, int(h * 0.12))
-
     overlay = Image.new("RGBA", (w, banner_h), (15, 15, 25, 210))
     base_rgba = img.convert("RGBA")
     base_rgba.paste(overlay, (0, h - banner_h), overlay)
@@ -101,13 +139,77 @@ def apply_edit_style(image_bytes: bytes, edit_title: str) -> bytes:
     return out.read()
 
 
-@bot.message_handler(commands=["start", "help"])
-def send_welcome(message):
-    bot.reply_to(
-        message,
-        "မင်္ဂလာပါ! ကျွန်မက Thon Thon ပါ။ စကားပြောကြမယ်ရှင့်။\n"
-        "ပုံတစ်ပုံ ပို့ပြီး ကိုယ်လုပ်ချင်တဲ့ Edit နာမည် ရေးပို့ရင်လည်း ပုံပြန်ထုတ်ပေးပါ့မယ်။",
+def main_menu_keyboard() -> InlineKeyboardMarkup:
+    kb = InlineKeyboardMarkup(row_width=2)
+    kb.add(
+        InlineKeyboardButton("📰 ဒီနေ့ မြန်မာသတင်း", callback_data="hub_mm_news"),
+        InlineKeyboardButton("🎵 TT Trending Video", callback_data="hub_tt_trend"),
+        InlineKeyboardButton("🎮 Game သတင်းများ", callback_data="hub_game_news"),
+        InlineKeyboardButton("⚽ ဘောလုံးပွဲ & ရလဒ်", callback_data="hub_football"),
     )
+    return kb
+
+
+@bot.message_handler(commands=["start", "help", "menu"])
+def send_welcome(message):
+    bot.send_message(
+        message.chat.id,
+        "မင်္ဂလာပါ ယဖ! ကျွန်မက Thon Thon ပါ။\n"
+        "အောက်က ခလုတ်လေးတွေကို တစ်ချက်နှိပ်ပြီး ကြည့်လို့ရပါတယ်ရှင့်။\n"
+        "ပုံတစ်ပုံ ပို့ပြီး Edit နာမည် ရေးပို့ရင်လည်း ပုံထုတ်ပေးပါ့မယ်။",
+        reply_markup=main_menu_keyboard(),
+    )
+
+
+@bot.callback_query_handler(func=lambda call: True)
+def handle_callback(call):
+    bot.answer_callback_query(call.id)
+    now_str = get_mm_date()
+
+    try:
+        if call.data == "hub_mm_news":
+            card_bytes = make_news_card(now_str, "MYANMAR TODAY NEWS")
+            summary = ask_ai(
+                f"ဒီနေ့ ရက်စွဲနဲ့ အချိန်က {now_str} (မြန်မာစံတော်ချိန်) ဖြစ်တယ်။ "
+                f"ဒီနေ့ မြန်မာသတင်း ခြုံငုံသုံးသပ်ချက် (စီးပွားရေး၊ လူမှုရေး၊ နည်းပညာ) ကို "
+                f"ရက်စွဲနဲ့အတူ ရှင်းရှင်းလင်းလင်း ရေးပေးပါ။ Live news feed မချိတ်ထားသေးကြောင်း "
+                f"အသိပေးပြီး ယေဘုယျ သုံးသပ်ချက်အနေနဲ့ သဘာဝကျကျ ဖြေပါ။"
+            )
+            bot.send_photo(
+                call.message.chat.id,
+                card_bytes,
+                caption=f"📅 ရက်စွဲ: {now_str}\n{summary[:900]}",
+                reply_markup=main_menu_keyboard(),
+            )
+
+        elif call.data == "hub_tt_trend":
+            reply = ask_ai(
+                f"ရက်စွဲ {now_str} အတွက် TikTok (TT) မှာ နာမည်ကြီးနေတဲ့ / လူကြိုက်များတဲ့ "
+                f"video format တွေ၊ hook line တွေ၊ recap/edit idea တွေနဲ့ caption တွေကို "
+                f"မြန်မာလို စိတ်ဝင်စားဖွယ် စီစဉ်ပေးပါ။"
+            )
+            bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
+
+        elif call.data == "hub_game_news":
+            reply = ask_ai(
+                f"ရက်စွဲ {now_str} အတွက် Gaming သတင်းများ၊ mobile/PC game trend တွေ၊ "
+                f"esports နဲ့ ဂိမ်းကစားသူတွေအတွက် အသုံးဝင်မယ့် tip တွေကို မြန်မာလို ပြောပြပေးပါ။"
+            )
+            bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
+
+        elif call.data == "hub_football":
+            reply = ask_ai(
+                f"လက်ရှိ မြန်မာစံတော်ချိန် ရက်စွဲနဲ့ အချိန်က {now_str} ဖြစ်တယ်။ "
+                f"ဘောလုံးပွဲအတွက် အောက်ပါအပိုင်း ၂ ခု ခွဲပြီး ရှင်းလင်းစွာ စီစဉ်ပြောပြပေးပါ—\n"
+                f"1) ဘယ်အသင်းတွေ ဘယ်အချိန် ကစားမယ် (Upcoming / Today Schedule format)\n"
+                f"2) ဒီနေ့ ဘယ်အချိန်မှာ ဘယ်အသင်း နိုင်သွားကြောင်း / ရလဒ် ကြည့်ရှုပုံ (Match Results & Winner format)\n"
+                f"(Live match data API မချိတ်ထားသေးကြောင်း ပွင့်လင်းစွာ ပြောပြပြီး "
+                f"အတိအကျ live score အတွက် ဘယ်လိုစစ်ဆေးရမယ်ဆိုတာနဲ့ နမူနာ/ခြုံငုံပုံစံကို ရှင်းပြပါ။)"
+            )
+            bot.send_message(call.message.chat.id, reply, reply_markup=main_menu_keyboard())
+
+    except Exception as e:
+        bot.send_message(call.message.chat.id, f"Error: {e}", reply_markup=main_menu_keyboard())
 
 
 @bot.message_handler(content_types=["photo"])
@@ -134,6 +236,7 @@ def handle_message(message):
                 message.chat.id,
                 edited_bytes,
                 caption=f"Edit နာမည်: {text} — ယဖအတွက် Thon Thon ပြင်ဆင်ပေးထားပါတယ်ရှင့်။",
+                reply_markup=main_menu_keyboard(),
             )
             return
         except Exception as e:
@@ -141,16 +244,8 @@ def handle_message(message):
             return
 
     try:
-        model_name = get_available_model()
-        chat_completion = groq_client.chat.completions.create(
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": text},
-            ],
-            model=model_name,
-        )
-        reply = chat_completion.choices[0].message.content
-        bot.reply_to(message, reply)
+        reply = ask_ai(text)
+        bot.reply_to(message, reply, reply_markup=main_menu_keyboard())
     except Exception as e:
         bot.reply_to(message, f"Error: {e}")
 
